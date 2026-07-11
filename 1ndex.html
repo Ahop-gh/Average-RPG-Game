@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Average RPG Game</title>
+  <style>
+    :root {
+      --bg-dark: #0f1115;
+      --bg-panel: #161a22;
+      --border: #2a313e;
+      --text-main: #e2e8f0;
+      --text-muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent2: #10b981;
+      --accent-danger: #ef4444;
+      --rarity-common: #94a3b8;
+      --rarity-rare: #3b82f6;
+      --rarity-epic: #a855f7;
+      --rarity-legendary: #eab308;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background-color: var(--bg-dark); color: var(--text-main); padding: 10px; min-height: 100vh; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+    .game-viewport { width: 100%; max-width: 480px; height: 720px; background-color: var(--bg-panel); border: 2px solid var(--border); border-radius: 12px; position: relative; overflow: hidden; display: flex; flex-direction: column; }
+    .screen { display: none; width: 100%; height: 100%; flex-direction: column; padding: 16px; position: relative; }
+    .screen.active { display: flex; }
+    
+    h1, h2, h3 { color: #ffffff; text-shadow: 0 2px 4px rgba(0,0,0,0.5); margin-bottom: 8px; }
+    button { background: #222b3c; color: var(--text-main); border: 1px solid var(--border); padding: 10px 14px; border-radius: 6px; cursor: pointer; transition: all 0.2s; font-weight: 500; }
+    button:hover { background: #2d3950; border-color: var(--accent); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    
+    .toast-overlay { position: absolute; bottom: 80px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.85); color: #fff; padding: 8px 16px; border-radius: 20px; font-size: 0.85rem; border: 1px solid var(--border); z-index: 999; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+    .toast-overlay.show { opacity: 1; }
+    
+    /* System Utility Grids */
+    .menu-stack { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .bold { font-weight: bold; } .small { font-size: 0.8rem; color: var(--text-muted); }
+    
+    /* Hub Styling */
+    .hub-header { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 12px; }
+    .interactive-avatar-trigger { font-size: 2.2rem; cursor: pointer; background: #1f2635; border: 2px dashed var(--accent); border-radius: 50%; width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; transition: transform 0.2s; }
+    .interactive-avatar-trigger:hover { transform: scale(1.08); background: #283246; }
+    
+    .stat-bar-container { background: #0f1115; border-radius: 4px; height: 16px; position: relative; overflow: hidden; border: 1px solid var(--border); margin-top: 4px; }
+    .stat-bar-fill { height: 100%; width: 0%; transition: width 0.3s ease-in-out; }
+    .stat-bar-text { position: absolute; width: 100%; text-align: center; font-size: 0.7rem; font-weight: bold; line-height: 14px; color: #fff; text-shadow: 1px 1px 2px #000; }
+    
+    /* Modules Layout */
+    .inventory-item { background: #1c2331; border: 1px solid var(--border); border-radius: 6px; padding: 10px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+    .combat-terminal { flex: 1; background: #0a0d14; border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-y: auto; font-family: monospace; font-size: 0.8rem; margin: 12px 0; color: #34d399; }
+    
+    /* Interactive Overlays */
+    .modal-backdrop { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.75); display: none; justify-content: center; align-items: center; z-index: 1000; padding: 20px; }
+    .modal-backdrop.active { display: flex; }
+    .modal-box { background: var(--bg-panel); border: 2px solid var(--border); border-radius: 8px; width: 100%; padding: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
+    .admin-input-group { margin-bottom: 10px; display: flex; flex-direction: column; gap: 4px; }
+    .admin-input-group input { background: #0f1115; border: 1px solid var(--border); color: #fff; padding: 8px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+
+  <div class="game-viewport">
+    <div id="global-toast-overlay" class="toast-overlay"></div>
+
+    <!-- TITLE SCREEN -->
+    <div id="scr-title" class="screen active" style="justify-content: center; align-items: center; text-align: center;">
+      <!-- Title Screen Admin Access Icon Point -->
+      <div class="interactive-avatar-trigger" style="margin-bottom: 10px;" title="Open Administrative Interface" onclick="openAdminInterfacePanel()">🧙</div>
+      <h1>AVERAGE RPG GAME</h1>
+      <p class="small" style="margin-bottom: 15px;">Engine Build v2.5.0 • Sandbox Architecture</p>
+      
+      <!-- Custom Name Field right on start screen -->
+      <div class="admin-input-group" style="width: 220px; margin: 0 auto 15px auto; text-align: left;">
+        <label class="small bold">Identity Name:</label>
+        <input type="text" id="input-title-name" value="Eldrin" placeholder="Enter custom name..." oninput="syncTitleNameWithGame(this.value)">
+      </div>
+
+      <div class="menu-stack" style="width: 200px; margin-top: 0;">
+        <button onclick="uiAction('new-game')">Begin Chronicle</button>
+        <button id="btn-continue" onclick="uiAction('continue-game')" disabled>Restore State</button>
+      </div>
+    </div>
+
+    <!-- CHARACTER CREATION -->
+    <div id="scr-create" class="screen">
+      <h2>Hero Genesis</h2>
+      <div class="admin-input-group" style="margin-top:12px;">
+        <label class="small bold">Designate Identity Name:</label>
+        <input type="text" id="input-hero-name" value="Eldrin" placeholder="Enter custom identity name...">
+      </div>
+      <p class="small bold" style="margin-top:10px;">Select Archetype:</p>
+      <div id="create-class-grid" class="grid-2" style="margin-bottom:12px;"></div>
+      <p class="small bold">Select Visual Representation Asset:</p>
+      <div id="create-avatar-grid" class="grid-2" style="margin-bottom:20px;"></div>
+      <button onclick="confirmCharacterCreation()" style="background:var(--accent2); margin-top:auto;">Materialize Paradigm</button>
+    </div>
+
+    <!-- CUTSCENE SCREEN -->
+    <div id="scr-cutscene" class="screen" style="justify-content: flex-end;">
+      <div style="background:#0f1115; border:1px solid var(--border); padding:16px; border-radius:8px; margin-bottom:20px;">
+        <div style="display:flex; gap:10px; align-items:center; margin-bottom:8px;">
+          <div id="dialogue-portrait" style="font-size:2rem">🌌</div>
+          <div id="dialogue-speaker" class="bold text-accent">System</div>
+        </div>
+        <p id="dialogue-text" style="font-size:0.95rem; line-height:1.4; min-height:60px;"></p>
+      </div>
+      <button onclick="advanceCutscene()">Progress Sequence</button>
+    </div>
+
+    <!-- SYSTEM HUB BASE -->
+    <div id="scr-hub" class="screen">
+      <div class="hub-header">
+        <div id="hub-avatar-display" class="interactive-avatar-trigger" title="Open Administrative Interface" onclick="openAdminInterfacePanel()">🧙</div>
+        <div style="flex:1;">
+          <div style="display:flex; justify-content:space-between; align-items:baseline;">
+            <h3 id="hub-bar-name" style="margin:0;">Identity</h3>
+            <span class="small bold" style="color:var(--rarity-legendary)">💰 <span id="hub-bar-gold">0</span></span>
+          </div>
+          <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:var(--text-muted); margin-top:2px;">
+            <span id="hub-profile-class">Warrior</span>
+            <span id="hub-profile-level">Lv. 1</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Core Attribute Trackers -->
+      <div class="stat-bar-container">
+        <div class="stat-bar-text" id="hub-hp-text">HP: 100/100</div>
+        <div id="hub-hp-bar" class="stat-bar-fill" style="background:var(--accent-danger);"></div>
+      </div>
+      <div class="stat-bar-container">
+        <div class="stat-bar-text" id="hub-mp-text">MP: 30/30</div>
+        <div id="hub-mp-bar" class="stat-bar-fill" style="background:var(--accent);"></div>
+      </div>
+      <div class="stat-bar-container" style="height:6px; margin-top:6px;">
+        <div id="hub-xp-bar" class="stat-bar-fill" style="background:var(--accent2);"></div>
+      </div>
+
+      <!-- Active Chronicle Objective Profile -->
+      <div style="background:#1c2331; padding:10px; border-radius:6px; margin-top:12px; border:1px solid var(--border)">
+        <p class="small bold" style="color:var(--accent2)">📌 ACTIVE CAMPAIGN PROFILE:</p>
+        <p id="hub-quest-title" class="bold" style="font-size:0.9rem; margin:2px 0;"></p>
+        <p id="hub-quest-objective" class="small"></p>
+      </div>
+
+      <!-- Live Weather Rendering Canvas Layer -->
+      <div style="flex:1; margin:10px 0; border:1px solid #1f2635; border-radius:6px; position:relative; overflow:hidden; background:#11151d;">
+        <canvas id="weather-canvas" style="position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none;"></canvas>
+        <div style="padding:10px;" class="small">Ambient microclimate matrix running background render loops.</div>
+      </div>
+
+      <!-- Hub Module Hub Nav Matrix -->
+      <div class="grid-2">
+        <button onclick="navigateToActiveQuestRegion()" style="background:var(--accent-danger)">⚔️ Quest Zone</button>
+        <button onclick="engageWildSkirmish()">🎲 Skirmish Loop</button>
+      </div>
+      <div class="grid-2" style="margin-top:8px;">
+        <button onclick="uiAction('open-inventory')">🎒 Vault Inventory</button>
+        <button onclick="uiAction('open-crafting')">🔨 Anvil Forge</button>
+        <button onclick="uiAction('open-shop')">🏪 Market Stall</button>
+        <button onclick="uiAction('open-talents')">🧬 Talent Tree</button>
+      </div>
+      <button onclick="triggerPauseMenu()" style="margin-top:8px; padding:6px;">⚙️ Save / System Pause</button>
+    </div>
+
+    <!-- COMBAT MATRIX -->
+    <div id="scr-battle" class="screen">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h3>Skirmish Arena</h3>
+        <span id="battle-turn-counter" class="small bold">Round 1</span>
+      </div>
+      
+      <!-- Target Meta Frame -->
+      <div style="text-align:center; padding:16px 0;">
+        <div id="enemy-combat-avatar" style="font-size:3.5rem; margin-bottom:6px;">👾</div>
+        <h4 id="enemy-combat-name">Target Unit</h4>
+        <div class="stat-bar-container" style="max-width:240px; margin:6px auto 0 auto;">
+          <div class="stat-bar-text" id="battle-enemy-hp-txt">HP: 0/0</div>
+          <div id="battle-enemy-hp" class="stat-bar-fill" style="background:var(--accent-danger);"></div>
+        </div>
+      </div>
+
+      <!-- Real-time Terminal Feedback Stream -->
+      <div id="combat-log-stream" class="combat-terminal"></div>
+
+      <!-- Hero Response Bars -->
+      <div class="stat-bar-container" style="margin-bottom:12px;">
+        <div class="stat-bar-text" id="battle-hero-hp-txt">HP: 0/0</div>
+        <div id="battle-hero-hp" class="stat-bar-fill" style="background:var(--accent2);"></div>
+      </div>
+
+      <div id="battle-primary-actions" class="grid-2" style="margin-top:auto;">
+        <button onclick="executeCombatChoice('strike')" style="background:var(--accent-danger)">Execute Strike</button>
+        <button onclick="executeCombatChoice('flee')">Retreat Vector</button>
+      </div>
+    </div>
+
+    <!-- VAULT INVENTORY MODULE -->
+    <div id="scr-inventory" class="screen">
+      <h2>Vault Registry</h2>
+      <div class="tab-bar grid-2" style="margin-bottom:12px;">
+        <button id="tab-gear" onclick="switchInventoryTab('gear')" class="active">Equipment</button>
+        <button id="tab-mats" onclick="switchInventoryTab('mats')">Resources</button>
+      </div>
+      <div id="inventory-list-wrapper" style="flex:1; overflow-y:auto;"></div>
+      <button onclick="uiAction('go-hub')" style="margin-top:auto;">Return to Hub</button>
+    </div>
+
+    <!-- ANVIL FORGE MODULE -->
+    <div id="scr-crafting" class="screen">
+      <h2>Anvil Forge</h2>
+      <p class="small" style="margin-bottom:12px;">Synthesize materials into high tier output matrixes.</p>
+      <div id="crafting-items-wrapper" style="flex:1; overflow-y:auto;"></div>
+      <button onclick="uiAction('go-hub')" style="margin-top:auto;">Return to Hub</button>
+    </div>
+
+    <!-- MARKET PLACE MODULE -->
+    <div id="scr-shop" class="screen">
+      <h2>Guild Emporium</h2>
+      <p class="small">Acquire essential items. Current Cache: 💰<span id="shop-wallet-amount">0</span></p>
+      <div id="shop-items-wrapper" style="flex:1; overflow-y:auto; margin-top:12px;"></div>
+      <button onclick="uiAction('go-hub')" style="margin-top:auto;">Return to Hub</button>
+    </div>
+
+    <!-- TALENT TREE MODULE -->
+    <div id="scr-talents" class="screen">
+      <h2>Talent Matrix</h2>
+      <p class="small">Available Nodes: <span id="talent-points-avail" class="bold text-accent2">0</span></p>
+      <div id="talent-tree-container" style="flex:1; overflow-y:auto; margin-top:12px;"></div>
+      <button onclick="resetTalentMatrixPoints()" style="margin-bottom:8px; border-color:var(--accent-danger);">Flush Allocation</button>
+      <button onclick="uiAction('go-hub')">Return to Hub</button>
+    </div>
+
+    <!-- PAUSE / CONFIG MODAL -->
+    <div id="modal-pause" class="modal-backdrop">
+      <div class="modal-box">
+        <h3>System Settings</h3>
+        <p class="small" style="margin-bottom:16px;">Core processes suspended dynamically.</p>
+        <div class="menu-stack">
+          <button onclick="manualSaveGameTrigger()" style="background:var(--accent2)">Commit Progress Save</button>
+          <button onclick="exitToTitleMenuPipeline()" style="border-color:var(--accent-danger)">Discard Frame & Exit</button>
+          <button onclick="closeModal('modal-pause')">Resume Context Loop</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ADMINISTRATIVE OVERRIDE PANEL -->
+    <div id="modal-admin-panel" class="modal-backdrop">
+      <div class="modal-box" style="border-color: var(--rarity-epic);">
+        <h3 style="color: var(--rarity-epic); display: flex; align-items: center; gap: 6px;">⚡ Master Administrative Engine</h3>
+        <p class="small" style="margin-bottom: 12px;">Direct runtime architecture data mutation overrides.</p>
+        
+        <div style="max-height: 340px; overflow-y: auto; padding-right: 4px;">
+          <!-- Added Password Field Protection -->
+          <div class="admin-input-group" style="border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 12px;">
+            <label class="small bold" style="color: var(--accent-danger);">Administrative Security Key:</label>
+            <input type="password" id="admin-field-password" placeholder="Enter security password...">
+          </div>
+          <div class="admin-input-group">
+            <label class="small bold">Mutate Custom Name Identity:</label>
+            <input type="text" id="admin-field-name">
+          </div>
+          <div class="admin-input-group">
+            <label class="small bold">Set Operational Matrix Level:</label>
+            <input type="number" id="admin-field-level">
+          </div>
+          <div class="admin-input-group">
+            <label class="small bold">Inject Liquidity Vault (Gold):</label>
+            <input type="number" id="admin-field-gold">
+          </div>
+          <div class="admin-input-group">
+            <label class="small bold">Talent Matrix Capacity Points:</label>
+            <input type="number" id="admin-field-talents">
+          </div>
+        </div>
+
+        <div class="menu-stack" style="margin-top: 14px;">
+          <button onclick="executeAdministrativeOverrideSync()" style="background: var(--rarity-epic); color: #fff;">Execute Mutation Protocols</button>
+          <button onclick="closeModal('modal-admin-panel')">Deactivate Overrides</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- CORE ENGINE SCRIPT BLOCK -->
+  <script>
+    const STORAGE_PREFIX = "terra_chronicles_v2_";
+
+    const ORIGIN_CLASSES = {
+      warrior: { name: "Vanguard Titan", hp: 140, mp: 20, atk: 16, def: 10, crit: 5 },
+      mage: { name: "Quantum Evoker", hp: 90, mp: 60, atk: 22, def: 4, crit: 8 },
+      rogue: { name: "Cipher Stalker", hp: 110, mp: 30, atk: 18, def: 6, crit: 18 }
+    };
+
+    const CHARACTER_AVATARS = [
+      { id: "wizard", emoji: "🧙" },
+      { id: "knight", emoji: "⚔️" },
+      { id: "cyborg", emoji: "🤖" },
+      { id: "demon", emoji: "👹" }
+    ];
+
+    const ITEMS_DATABASE = {
+      potion: { name: "Nano Repair Potion", type: "usable", rarity: "common", price: 15, emoji: "🧪", desc: "Restores 40 units structural health." },
+      hi_potion: { name: "Hyper Engine Potion", type: "usable", rarity: "rare", price: 45, emoji: "⚗️", desc: "Restores 120 units structural health." },
+      mana_potion: { name: "Ambient Cell Potion", type: "usable", rarity: "common", price: 20, emoji: "💎", desc: "Recharges 35 units mana arrays." },
+      mat_iron: { name: "Meteoric Iron Frame", type: "material", rarity: "common", price: 10, emoji: "🔩", desc: "Dense element for construction." },
+      mat_wood: { name: "Polymorphic Lumber", type: "material", rarity: "common", price: 5, emoji: "🪵", desc: "Adaptive organic framework matrix." },
+      mat_crystal: { name: "Resonating Shard", type: "material", rarity: "rare", price: 50, emoji: "🔮", desc: "Emits volatile energy pulses." },
+      mat_essence: { name: "Singularity Core", type: "material", rarity: "legendary", price: 0, emoji: "🌟", desc: "The foundational core of an entity." },
+      iron_blade: { name: "Forged Heavy Glaive", type: "weapon", slot: "weapon", modifier: 12, rarity: "rare", price: 100, emoji: "🗡️", desc: "+12 Attack capability metrics." },
+      steel_plate: { name: "Kevlar Plated Aegis", type: "armor", slot: "armor", modifier: 10, rarity: "epic", price: 250, emoji: "🛡️", desc: "+10 Def defensive threshold matrices." },
+      mythic_edge: { name: "Infinity Edge Paradox", type: "weapon", slot: "weapon", modifier: 40, rarity: "legendary", price: 1000, emoji: "✨", desc: "+40 Unstable weaponized payload output." }
+    };
+
+    const CRAFTING_RECIPES = [
+      { output: "iron_blade", costGold: 40, mats: { mat_iron: 4, mat_wood: 2 } },
+      { output: "steel_plate", costGold: 100, mats: { mat_iron: 8, mat_crystal: 2 } }
+    ];
+
+    const MONSTERS_DATABASE = {
+      wild: [
+        { name: "Feral Bramble Slime", hp: 35, atk: 8, gold: 12, xp: 25, emoji: "🦠" },
+        { name: "Scavenger Droid Drone", hp: 50, atk: 12, gold: 20, xp: 45, emoji: "🛸" },
+        { name: "Mutated Cave Creeper", hp: 80, atk: 18, gold: 40, xp: 85, emoji: "🕷️" }
+      ],
+      bosses: {
+        q1: { name: "Feral Bramble Slime Alpha", hp: 70, atk: 14, gold: 100, xp: 200, emoji: "🤢", phases: 1 },
+        q2: { name: "Forest Guardian Entity", hp: 150, atk: 24, gold: 250, xp: 500, emoji: "🌲", phases: 1 },
+        q3: { name: "Crystalline Titan Colossus", hp: 320, atk: 42, gold: 600, xp: 1200, emoji: "💎", phases: 1 },
+        q4: { name: "The Void Core Overlord", hp: 750, atk: 85, gold: 2500, xp: 5000, emoji: "👑", phases: 2 }
+      }
+    };
+
+    const WORLD_REGIONS = [
+      { id: "meadow", name: "Whispering Meadow", emoji: "🌾", minLevel: 1, questId: "q1" },
+      { id: "forest", name: "Forgotten Canopy", emoji: "🌲", minLevel: 3, questId: "q2" },
+      { id: "cave", name: "Deep Shard Caverns", emoji: "💎", minLevel: 5, questId: "q3" },
+      { id: "desert", name: "Shifting Dunes", emoji: "⏳", minLevel: 8, questId: "q4" }
+    ];
+
+    const CAMPAIGN_QUESTS = {
+      q1: { id: "q1", title: "The First Shard Extraction", target: "Feral Bramble Slime", count: 3, reward: { gold: 50, xp: 100, item: "potion" }, desc: "Clear local biomaterial contamination." },
+      q2: { id: "q2", title: "Canopy Guardian Breach", target: "Forest Guardian Entity", count: 1, isBoss: true, reward: { gold: 150, xp: 300, item: "iron_blade" }, desc: "Neutralize structural gatekeeper unit." },
+      q3: { id: "q3", title: "Resonating Echoes Extraction", target: "Crystalline Titan Colossus", count: 1, isBoss: true, reward: { gold: 300, xp: 600, item: "steel_plate" }, desc: "Extract high tier crystal matrix cores." },
+      q4: { id: "q4", title: "Eternity Nexus Realized", target: "The Void Core Overlord", count: 1, isBoss: true, reward: { gold: 1000, xp: 2000, item: "mythic_edge" }, desc: "Purge structural matrix anomaly to complete cycle." }
+    };
+
+    /* ---------- STATE TRACKING SYSTEM ---------- */
+    let player = null;
+    let currentBattle = null;
+    let currentCutsceneIndex = 0;
+    let inventoryActiveTab = "gear";
+    let weatherInterval = null;
+
+    function initializeDefaultPlayerState() {
+      return {
+        name: document.getElementById("input-title-name").value || "Eldrin", 
+        archetype: "warrior", avatar: "wizard",
+        level: 1, xp: 0, xpMax: 100, hp: 120, hpMax: 120, mp: 30, mpMax: 30,
+        baseAtk: 14, baseDef: 8, critChance: 5, gold: 100, talentPoints: 0,
+        talents: { atk_up: 0 },
+        inventory: { potion: 3, mat_iron: 2, mat_wood: 2 },
+        equipment: { weapon: null, armor: null },
+        activeQuestId: "q1", questKills: 0, completedQuests: {}
+      };
+    }
+
+    // Dynamic field tracking sync helper
+    function syncTitleNameWithGame(val) {
+      document.getElementById("input-hero-name").value = val;
+      if (player) player.name = val;
+    }
+
+    /* ---------- ADMINISTRATIVE PANEL OVERLAY IMPLEMENTATION ---------- */
+    function openAdminInterfacePanel() {
+      // Lazy init state if accessing from Title screen directly
+      if (!player) {
+        player = initializeDefaultPlayerState();
+      }
+      // Reset password field clean when opening
+      document.getElementById("admin-field-password").value = "";
+      
+      document.getElementById("admin-field-name").value = player.name;
+      document.getElementById("admin-field-level").value = player.level;
+      document.getElementById("admin-field-gold").value = player.gold;
+      document.getElementById("admin-field-talents").value = player.talentPoints;
+      openModal('modal-admin-panel');
+    }
+
+    function executeAdministrativeOverrideSync() {
+      if (!player) return;
+      
+      // Password Check Verification System
+      const enteredPassword = document.getElementById("admin-field-password").value;
+      if (enteredPassword !== "ADMIN_PASS") {
+        showToastNotification("Access Denied: Invalid Administrative Key!");
+        return;
+      }
+      
+      player.name = document.getElementById("admin-field-name").value || "Eldrin";
+      document.getElementById("input-title-name").value = player.name;
+      document.getElementById("input-hero-name").value = player.name;
+      
+      player.level = parseInt(document.getElementById("admin-field-level").value) || 1;
+      player.gold = parseInt(document.getElementById("admin-field-gold").value) || 0;
+      player.talentPoints = parseInt(document.getElementById("admin-field-talents").value) || 0;
+      
+      recalculatePlayerDynamicAttributes();
+      refreshHubProfileData();
+      saveGameState();
+      
+      showToastNotification("Administrative Configuration Variables Overwritten!");
+      closeModal('modal-admin-panel');
+    }
+
+    /* ---------- SYSTEM ENGINE CORE ---------- */
+    function uiAction(action, payload) {
+      if (action === 'new-game') {
+        renderCreationScreenOptions();
+        // Update selection input text automatically with title menu configuration value
+        document.getElementById("input-hero-name").value = document.getElementById("input-title-name").value;
+        switchActiveScreen("scr-create");
+      } else if (action === 'continue-game') {
+        const loaded = localStorage.getItem(STORAGE_PREFIX + "save");
+        if (loaded) {
+          player = JSON.parse(loaded);
+          showToastNotification("Journey Framework Restored!");
+          goToHubBase();
+        }
+      } else if (action === 'go-hub') {
+        goToHubBase();
+      } else if (action === 'open-inventory') {
+        renderVaultRegistry();
+        switchActiveScreen("scr-inventory");
+      } else if (action === 'open-shop') {
+        renderGuildEmporium();
+        switchActiveScreen("scr-shop");
+      } else if (action === 'open-crafting') {
+        renderAnvilForge();
+        switchActiveScreen("scr-crafting");
+      } else if (action === 'open-talents') {
+        renderTalentMatrix();
+        switchActiveScreen("scr-talents");
+      }
+    }
+
+    function switchActiveScreen(screenId) {
+      document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+      document.getElementById(screenId).classList.add("active");
+    }
+
+    function showToastNotification(text) {
+      const toast = document.getElementById("global-toast-overlay");
+      toast.textContent = text;
+      toast.classList.add("show");
+      setTimeout(() => toast.classList.remove("show"), 2000);
+    }
+
+    /* ---------- CHAR GENESIS BUILDERS ---------- */
+    function renderCreationScreenOptions() {
+      const classGrid = document.getElementById("create-class-grid");
+      classGrid.innerHTML = "";
+      Object.keys(ORIGIN_CLASSES).forEach(key => {
+        const cls = ORIGIN_CLASSES[key];
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.innerHTML = `<span style="font-size:0.8rem">${cls.name}</span>`;
+        btn.onclick = () => {
+          classGrid.querySelectorAll("button").forEach(b => b.style.borderColor = "var(--border)");
+          btn.style.borderColor = "var(--accent)";
+          classGrid.dataset.selected = key;
+        };
+        classGrid.appendChild(btn);
+      });
+      classGrid.dataset.selected = "warrior";
+
+      const avGrid = document.getElementById("create-avatar-grid");
+      avGrid.innerHTML = "";
+      CHARACTER_AVATARS.forEach(av => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.innerHTML = `<span style="font-size:1.4rem">${av.emoji}</span>`;
+        btn.onclick = () => {
+          avGrid.querySelectorAll("button").forEach(b => b.style.borderColor = "var(--border)");
+          btn.style.borderColor = "var(--accent2)";
+          avGrid.dataset.selected = av.id;
+        };
+        avGrid.appendChild(btn);
+      });
+      avGrid.dataset.selected = "wizard";
+    }
+
+    function confirmCharacterCreation() {
+      if (!player) player = initializeDefaultPlayerState();
+      player.name = document.getElementById("input-hero-name").value || "Eldrin";
+      player.archetype = document.getElementById("create-class-grid").dataset.selected;
+      player.avatar = document.getElementById("create-avatar-grid").dataset.selected;
+
+      const baseSpecs = ORIGIN_CLASSES[player.archetype];
+      player.hp = player.hpMax = baseSpecs.hp;
+      player.mp = player.mpMax = baseSpecs.mp;
+      player.baseAtk = baseSpecs.atk;
+      player.baseDef = baseSpecs.def;
+      player.critChance = baseSpecs.crit;
+
+      saveGameState();
+      triggerIntroCinematic();
+    }
+
+    /* ---------- CUTSCENE TEXT ENGINE MATRIX ---------- */
+    const INTRO_TEXTS = [
+      { speaker: "Narrator", portrait: "🌌", text: "The Eternal Shards have broken. Terra bleeds raw ambient energy into wild spatial chasms..." },
+      { speaker: "Alastor Core Intel", portrait: "🧙", text: "Vanguard asset operational. Tap your Avatar interface configuration profile anytime to bypass local ruleset boundaries." }
+    ];
+
+    function triggerIntroCinematic() {
+      currentCutsceneIndex = 0;
+      switchActiveScreen("scr-cutscene");
+      advanceCutscene();
+    }
+
+    function advanceCutscene() {
+      if (currentCutsceneIndex >= INTRO_TEXTS.length) {
+        goToHubBase();
+        return;
+      }
+      const frame = INTRO_TEXTS[currentCutsceneIndex];
+      document.getElementById("dialogue-portrait").textContent = frame.portrait;
+      document.getElementById("dialogue-speaker").textContent = frame.speaker;
+      document.getElementById("dialogue-text").textContent = frame.text;
+      currentCutsceneIndex++;
+    }
+
+    /* ---------- REFRESH LOOPS ---------- */
+    function goToHubBase() {
+      switchActiveScreen("scr-hub");
+      refreshHubProfileData();
+      runAmbientCanvasWeather();
+    }
+
+    function refreshHubProfileData() {
+      if (!player) return;
+      document.getElementById("hub-bar-name").textContent = player.name;
+      document.getElementById("hub-bar-gold").textContent = player.gold;
+      document.getElementById("hub-avatar-display").textContent = CHARACTER_AVATARS.find(a => a.id === player.avatar)?.emoji || "🧙";
+      document.getElementById("hub-profile-class").textContent = ORIGIN_CLASSES[player.archetype]?.name || "Class Asset";
+      document.getElementById("hub-profile-level").textContent = `Lv. ${player.level}`;
+
+      const hpPct = Math.max(0, (player.hp / player.hpMax) * 100);
+      document.getElementById("hub-hp-bar").style.width = hpPct + "%";
+      document.getElementById("hub-hp-text").textContent = `HP: ${player.hp}/${player.hpMax}`;
+
+      const mpPct = Math.max(0, (player.mp / player.mpMax) * 100);
+      document.getElementById("hub-mp-bar").style.width = mpPct + "%";
+      document.getElementById("hub-mp-text").textContent = `MP: ${player.mp}/${player.mpMax}`;
+
+      const xpPct = Math.max(0, (player.xp / player.xpMax) * 100);
+      document.getElementById("hub-xp-bar").style.width = xpPct + "%";
+
+      if (player.activeQuestId && CAMPAIGN_QUESTS[player.activeQuestId]) {
+        const q = CAMPAIGN_QUESTS[player.activeQuestId];
+        document.getElementById("hub-quest-title").textContent = q.title;
+        document.getElementById("hub-quest-objective").textContent = `${q.desc} Tracker: (${player.questKills}/${q.count})`;
+      } else {
+        document.getElementById("hub-quest-title").textContent = "All Matrix Shards Compiled";
+        document.getElementById("hub-quest-objective").textContent = "Campaign pipeline sequence completed.";
+      }
+    }
+
+    /* ---------- VAULT MANAGEMENT ---------- */
+    function switchInventoryTab(tab) {
+      inventoryActiveTab = tab;
+      document.querySelectorAll(".tab-bar button").forEach(b => {
+        if (b.id.includes(tab)) b.classList.add("active");
+        else b.classList.remove("active");
+      });
+      renderVaultRegistry();
+    }
+
+    function renderVaultRegistry() {
+      const container = document.getElementById("inventory-list-wrapper");
+      container.innerHTML = "";
+
+      if (inventoryActiveTab === 'mats') {
+        Object.keys(player.inventory).forEach(key => {
+          const it = ITEMS_DATABASE[key];
+          if (!it || it.type !== 'material' || player.inventory[key] <= 0) return;
+          container.appendChild(createItemRowNode(it, player.inventory[key]));
+        });
+      } else {
+        Object.keys(ITEMS_DATABASE).forEach(key => {
+          const it = ITEMS_DATABASE[key];
+          if (it.type !== 'weapon' && it.type !== 'armor' && it.type !== 'usable') return;
+          const count = player.inventory[key] || 0;
+          if (count > 0) {
+            const row = createItemRowNode(it, count);
+            if (it.type !== 'usable') {
+              const eqBtn = document.createElement("button");
+              const isEquipped = player.equipment[it.slot] === key;
+              eqBtn.textContent = isEquipped ? "Strip Down" : "Mount Up";
+              eqBtn.onclick = () => {
+                player.equipment[it.slot] = isEquipped ? null : key;
+                recalculatePlayerDynamicAttributes();
+                renderVaultRegistry();
+              };
+              row.appendChild(eqBtn);
+            } else {
+              const useBtn = document.createElement("button");
+              useBtn.textContent = "Process Inject";
+              useBtn.onclick = () => {
+                if (key === 'potion') player.hp = Math.min(player.hpMax, player.hp + 40);
+                if (key === 'hi_potion') player.hp = Math.min(player.hpMax, player.hp + 120);
+                if (key === 'mana_potion') player.mp = Math.min(player.mpMax, player.mp + 35);
+                player.inventory[key]--;
+                renderVaultRegistry();
+                showToastNotification("Organic payload injected successfully.");
+              };
+              row.appendChild(useBtn);
+            }
+            container.appendChild(row);
+          }
+        });
+      }
+    }
+
+    function createItemRowNode(item, count) {
+      const div = document.createElement("div");
+      div.className = "inventory-item";
+      div.innerHTML = `
+        <div>
+          <span class="bold" style="color:var(--rarity-${item.rarity})">${item.emoji} ${item.name} (x${count})</span><br>
+          <span class="small">${item.desc}</span>
+        </div>
+      `;
+      return div;
+    }
+
+    function recalculatePlayerDynamicAttributes() {
+      const baseSpecs = ORIGIN_CLASSES[player.archetype];
+      player.hpMax = baseSpecs.hp + (player.level - 1) * 15 + (player.talents.atk_up * 10);
+      player.mpMax = baseSpecs.mp + (player.level - 1) * 5;
+      
+      let weaponBonus = 0;
+      let armorBonus = 0;
+      if (player.equipment.weapon && ITEMS_DATABASE[player.equipment.weapon]) weaponBonus = ITEMS_DATABASE[player.equipment.weapon].modifier;
+      if (player.equipment.armor && ITEMS_DATABASE[player.equipment.armor]) armorBonus = ITEMS_DATABASE[player.equipment.armor].modifier;
+
+      player.baseAtk = baseSpecs.atk + (player.level - 1) * 3 + weaponBonus;
+      player.baseDef = baseSpecs.def + (player.level - 1) * 2 + armorBonus;
+    }
+
+    /* ---------- FORGE & SHOP COMMERCE ---------- */
+    function renderGuildEmporium() {
+      document.getElementById("shop-wallet-amount").textContent = player.gold;
+      const wrap = document.getElementById("shop-items-wrapper");
+      wrap.innerHTML = "";
+      Object.keys(ITEMS_DATABASE).forEach(key => {
+        const it = ITEMS_DATABASE[key];
+        if (it.price === 0) return;
+        const div = document.createElement("div");
+        div.className = "inventory-item";
+        div.innerHTML = `<div><span class="bold">${it.emoji} ${it.name}</span><br><span class="small">💰 ${it.price} Credits</span></div>`;
+        const b = document.createElement("button");
+        b.textContent = "Acquire";
+        b.onclick = () => {
+          if (player.gold >= it.price) {
+            player.gold -= it.price;
+            player.inventory[key] = (player.inventory[key] || 0) + 1;
+            renderGuildEmporium();
+          } else {
+            showToastNotification("Insufficient financial assets.");
+          }
+        };
+        div.appendChild(b);
+        wrap.appendChild(div);
+      });
+    }
+
+    function renderAnvilForge() {
+      const wrap = document.getElementById("crafting-items-wrapper");
+      wrap.innerHTML = "";
+      CRAFTING_RECIPES.forEach(rec => {
+        const target = ITEMS_DATABASE[rec.output];
+        const div = document.createElement("div");
+        div.className = "inventory-item";
+        let matDesc = "";
+        Object.keys(rec.mats).forEach(mkey => { matDesc += `${ITEMS_DATABASE[mkey].emoji} ${rec.mats[mkey]} `; });
+        div.innerHTML = `<div><span class="bold">🔨 ${target.name}</span><br><span class="small">Cost Matrix: ${matDesc} | 💰${rec.costGold}</span></div>`;
+        const b = document.createElement("button");
+        b.textContent = "Synthesize";
+        b.onclick = () => {
+          let canCraft = player.gold >= rec.costGold;
+          Object.keys(rec.mats).forEach(mkey => { if ((player.inventory[mkey] || 0) < rec.mats[mkey]) canCraft = false; });
+          if (canCraft) {
+            player.gold -= rec.costGold;
+            Object.keys(rec.mats).forEach(mkey => { player.inventory[mkey] -= rec.mats[mkey]; });
+            player.inventory[rec.output] = (player.inventory[rec.output] || 0) + 1;
+            showToastNotification("Assembly logic finished optimization!");
+            renderAnvilForge();
+          } else {
+            showToastNotification("Component missing parameters.");
+          }
+        };
+        div.appendChild(b);
+        wrap.appendChild(div);
+      });
+    }
+
+    /* ---------- ARENA MATRIX EXECUTIONS ---------- */
+    function engageWildSkirmish() {
+      const pool = MONSTERS_DATABASE.wild;
+      const picked = { ...pool[Math.floor(Math.random() * pool.length)] };
+      initializeBattleSetup(picked);
+    }
+
+    function navigateToActiveQuestRegion() {
+      if (!player.activeQuestId) return;
+      const q = CAMPAIGN_QUESTS[player.activeQuestId];
+      if (q.isBoss) {
+        initializeBattleSetup({ ...MONSTERS_DATABASE.bosses[player.activeQuestId] }, true);
+      } else {
+        engageWildSkirmish();
+      }
+    }
+
+    function initializeBattleSetup(enemy, isBossChallenge = false) {
+      currentBattle = { enemy: enemy, enemyMaxHp: enemy.hp, enemyHp: enemy.hp, round: 1, isBoss: isBossChallenge };
+      switchActiveScreen("scr-battle");
+      document.getElementById("enemy-combat-name").textContent = enemy.name;
+      document.getElementById("enemy-combat-avatar").textContent = enemy.emoji;
+      document.getElementById("combat-log-stream").innerHTML = "";
+      updateBattleScreenMetrics();
+      appendCombatLog(`Operational link initialized with target: ${enemy.name}`);
+    }
+
+    function updateBattleScreenMetrics() {
+      document.getElementById("battle-hero-hp").style.width = (player.hp / player.hpMax) * 100 + "%";
+      document.getElementById("battle-hero-hp-txt").textContent = `${player.hp}/${player.hpMax}`;
+      document.getElementById("battle-enemy-hp").style.width = Math.max(0, (currentBattle.enemyHp / currentBattle.enemyMaxHp) * 100) + "%";
+      document.getElementById("battle-enemy-hp-txt").textContent = `${Math.max(0, currentBattle.enemyHp)}/${currentBattle.enemyMaxHp}`;
+      document.getElementById("battle-turn-counter").textContent = `Cycle Round ${currentBattle.round}`;
+    }
+
+    function appendCombatLog(msg) {
+      const stream = document.getElementById("combat-log-stream");
+      const div = document.createElement("div");
+      div.textContent = `> ${msg}`;
+      stream.appendChild(div);
+      stream.scrollTop = stream.scrollHeight;
+    }
+
+    function executeCombatChoice(type) {
+      if (type === 'strike') {
+        const dmg = Math.max(2, Math.floor(player.baseAtk * (0.9 + Math.random() * 0.3)));
+        currentBattle.enemyHp -= dmg;
+        appendCombatLog(`You deal ${dmg} structural damage points to threat matrix.`);
+        if (currentBattle.enemyHp <= 0) { resolveCombatVictory(); return; }
+        processEnemyTurnCounterstrike();
+      } else if (type === 'flee') {
+        appendCombatLog("Breaking engagement links... retreating.");
+        setTimeout(() => goToHubBase(), 1000);
+      }
+    }
+
+    function processEnemyTurnCounterstrike() {
+      setTimeout(() => {
+        if (!currentBattle || currentBattle.enemyHp <= 0) return;
+        const eDmg = Math.max(1, Math.floor(currentBattle.enemy.atk - player.baseDef * 0.3));
+        player.hp = Math.max(0, player.hp - eDmg);
+        appendCombatLog(`${currentBattle.enemy.name} fires retaliatory pulse processing ${eDmg} loss.`);
+        currentBattle.round++;
+        updateBattleScreenMetrics();
+        if (player.hp <= 0) {
+          appendCombatLog("Critical core compromise. Recalibrating state inside safe base grid...");
+          setTimeout(() => { player.hp = Math.floor(player.hpMax * 0.5); goToHubBase(); }, 1500);
+        }
+      }, 600);
+    }
+
+    function resolveCombatVictory() {
+      appendCombatLog("Target threat offline. Assimilating payload matrices.");
+      player.gold += currentBattle.enemy.gold;
+      player.xp += currentBattle.enemy.xp;
+
+      if (player.xp >= player.xpMax) {
+        player.level++;
+        player.xp -= player.xpMax;
+        player.xpMax = Math.floor(player.xpMax * 1.5);
+        player.talentPoints++;
+        appendCombatLog(`Core framework upgraded to Level ${player.level}!`);
+        recalculatePlayerDynamicAttributes();
+      }
+
+      if (player.activeQuestId && CAMPAIGN_QUESTS[player.activeQuestId]) {
+        const q = CAMPAIGN_QUESTS[player.activeQuestId];
+        if (currentBattle.enemy.name === q.target || (q.isBoss && currentBattle.isBoss)) {
+          player.questKills++;
+          if (player.questKills >= q.count) {
+            player.gold += q.reward.gold;
+            player.inventory[q.reward.item] = (player.inventory[q.reward.item] || 0) + 1;
+            player.completedQuests[player.activeQuestId] = true;
+            const route = { q1: "q2", q2: "q3", q3: "q4", q4: null };
+            player.activeQuestId = route[player.activeQuestId];
+            player.questKills = 0;
+            showToastNotification("Active Campaign Node Resolved!");
+          }
+        }
+      }
+      saveGameState();
+      setTimeout(() => goToHubBase(), 1200);
+    }
+
+    /* ---------- TALENTS INTERFACE ---------- */
+    function renderTalentMatrix() {
+      document.getElementById("talent-points-avail").textContent = player.talentPoints;
+      const container = document.getElementById("talent-tree-container");
+      container.innerHTML = "";
+      const talentsDef = [{ id: "atk_up", name: "Striking Optimization Core", desc: "+10 permanent Max HP thresholds per structural point allocation" }];
+
+      talentsDef.forEach(t => {
+        const div = document.createElement("div");
+        div.className = "inventory-item";
+        div.innerHTML = `<div><span class="bold">${t.name} (${player.talents[t.id]} allocated)</span><br><span class="small">${t.desc}</span></div>`;
+        const btn = document.createElement("button");
+        btn.textContent = "Allocate Node";
+        btn.disabled = player.talentPoints <= 0;
+        btn.onclick = () => {
+          if (player.talentPoints > 0) {
+            player.talentPoints--;
+            player.talents[t.id]++;
+            recalculatePlayerDynamicAttributes();
+            renderTalentMatrix();
+          }
+        };
+        div.appendChild(btn);
+        container.appendChild(div);
+      });
+    }
+
+    function resetTalentMatrixPoints() {
+      let total = player.talentPoints;
+      Object.keys(player.talents).forEach(k => { total += player.talents[k]; player.talents[k] = 0; });
+      player.talentPoints = total;
+      recalculatePlayerDynamicAttributes();
+      renderTalentMatrix();
+      showToastNotification("Talents cleared back to available pool.");
+    }
+
+    /* ---------- MODAL AND ENVIRONMENT LOOPS ---------- */
+    function triggerPauseMenu() { openModal('modal-pause'); }
+    function openModal(id) { document.getElementById(id).classList.add("active"); }
+    function closeModal(id) { document.getElementById(id).classList.remove("active"); }
+    function manualSaveGameTrigger() { saveGameState(); showToastNotification("Data frame saved."); closeModal('modal-pause'); }
+    function exitToTitleMenuPipeline() { closeModal('modal-pause'); switchActiveScreen("scr-title"); }
+    function saveGameState() { if (player) localStorage.setItem(STORAGE_PREFIX + "save", JSON.stringify(player)); }
+
+    function runAmbientCanvasWeather() {
+      const canvas = document.getElementById("weather-canvas");
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      canvas.width = canvas.parentElement.clientWidth;
+      canvas.height = canvas.parentElement.clientHeight;
+      
+      clearInterval(weatherInterval);
+      let stars = [];
+      for(let i=0; i<15; i++) stars.push({ x: Math.random()*canvas.width, y: Math.random()*canvas.height, r: Math.random()*1.5+1, v: Math.random()*0.3+0.1 });
+      
+      weatherInterval = setInterval(() => {
+        ctx.clearRect(0,0, canvas.width, canvas.height);
+        ctx.fillStyle = "rgba(59, 130, 246, 0.25)";
+        ctx.beginPath();
+        stars.forEach(s => {
+          ctx.moveTo(s.x, s.y);
+          ctx.arc(s.x, s.y, s.r, 0, Math.PI*2, true);
+          s.y += s.v;
+          if (s.y > canvas.height) s.y = 0;
+        });
+        ctx.fill();
+      }, 40);
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      const activeSave = localStorage.getItem(STORAGE_PREFIX + "save");
+      document.getElementById("btn-continue").disabled = !activeSave;
+    });
+  </script>
+</body>
+</html>
